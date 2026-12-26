@@ -11,6 +11,7 @@ __pycache__/
 # Generated datasets and run artifacts
 data/discovery/
 data/plegma_nilm/
+data/plegma_nilm_60d/
 dist/
 files/
 results/

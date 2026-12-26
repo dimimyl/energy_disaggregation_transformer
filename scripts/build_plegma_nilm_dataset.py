@@ -220,24 +220,29 @@ def read_house_window(house: str, start: str, raw_root: Path,
     return out, present
 
 
-def validate_house(house: str, df: pd.DataFrame, present: set[str]):
-    expected_rows = WINDOW_DAYS * 86400 // 10
+def validate_house(house: str, df: pd.DataFrame, present: set[str],
+                   days: int = WINDOW_DAYS, min_coverage: float = 0.85,
+                   min_agg_coverage: float = 0.98):
+    expected_rows = days * 86400 // 10
     if len(df) < 0.98 * expected_rows:
         raise ValueError(
             f"{house}: only {len(df):,}/{expected_rows:,} rows in the selected window"
         )
     if df["time"].duplicated().any():
         raise ValueError(f"{house}: duplicate timestamps")
-    if df["agg"].notna().mean() < 0.98:
-        raise ValueError(f"{house}: aggregate coverage below 98%")
+    if df["agg"].notna().mean() < min_agg_coverage:
+        raise ValueError(
+            f"{house}: aggregate coverage {df['agg'].notna().mean():.3f} "
+            f"< {min_agg_coverage:.2f}")
     for channel in ALL_CHANNELS:
         if channel not in df.columns:
             continue
         if channel in CHANNEL_MASKS.get(house, []):
             continue
         coverage = df[channel].notna().mean()
-        if coverage < 0.85:
-            raise ValueError(f"{house}: {channel} coverage {coverage:.3f} < 0.85")
+        if coverage < min_coverage:
+            raise ValueError(
+                f"{house}: {channel} coverage {coverage:.3f} < {min_coverage:.2f}")
 
 
 def coverage_dict(df: pd.DataFrame) -> dict[str, float | None]:
@@ -264,7 +269,7 @@ def activity_dict(df: pd.DataFrame) -> dict[str, float | None]:
     return out
 
 
-def write_readme(out_dir: Path, manifest: dict):
+def write_readme(out_dir: Path, manifest: dict, days: int = WINDOW_DAYS):
     lines = [
         "# Plegma NILM dataset (Colab-ready)",
         "",
@@ -275,7 +280,7 @@ def write_readme(out_dir: Path, manifest: dict):
         "",
         "- Native sampling: **10 seconds**.",
         "- The notebooks resample to **1 minute** inside contiguous chunks.",
-        f"- Each house is a curated **{WINDOW_DAYS}-day** window.",
+        f"- Each house is a curated **{days}-day** window.",
         "- CSV columns: `time, agg, ac, wh, wm, fridge, dw, kettler` (only channels",
         "  actually present in that house are written).",
         "- `agg` = whole-house `P_agg`; `wh` = water boiler; `wm` = washing machine;",
@@ -302,8 +307,9 @@ def write_readme(out_dir: Path, manifest: dict):
         "",
         "## House notes",
         "",
-        "- `house09` is excluded: its washing-machine and fridge channels are too",
-        "  sparse for a 28-day supervised window.",
+        "- `house09` is excluded: it has **no AC and no dishwasher** channels, its",
+        "  washing-machine data stops after July, and its fridge coverage never",
+        "  reaches 85% over a contiguous window (best 60-day window: 83%).",
         "- `house05` is used for `wm` and `dw` only; `ac`, `wh` and `fridge` are",
         "  masked because their coverage in the selected window is too low.",
         "- `house06` has no A/C and `house08` has no boiler; those channels are",
@@ -333,14 +339,17 @@ def write_readme(out_dir: Path, manifest: dict):
         "## Regenerate",
         "",
         "```bash",
-        "python scripts/build_plegma_nilm_dataset.py",
+        "python scripts/build_plegma_nilm_dataset.py"
+        + (f" --days {days}" if days != WINDOW_DAYS else ""),
         "```",
         "",
     ]
     (out_dir / "README.md").write_text("\n".join(lines))
 
 
-def build(raw_root: Path, out_dir: Path, zip_path: Path, force: bool = False):
+def build(raw_root: Path, out_dir: Path, zip_path: Path, force: bool = False,
+          days: int = WINDOW_DAYS, min_coverage: float = 0.85,
+          min_agg_coverage: float = 0.98):
     if out_dir.exists():
         if not force:
             raise FileExistsError(f"{out_dir} exists; pass --force to rebuild")
@@ -351,8 +360,10 @@ def build(raw_root: Path, out_dir: Path, zip_path: Path, force: bool = False):
     houses: dict[str, dict] = {}
     for house in TRAIN_HOUSES + TEST_HOUSES:
         start = WINDOWS[house]
-        df, present = read_house_window(house, start, raw_root)
-        validate_house(house, df, present)
+        df, present = read_house_window(house, start, raw_root, days=days)
+        validate_house(house, df, present, days=days,
+                       min_coverage=min_coverage,
+                       min_agg_coverage=min_agg_coverage)
 
         # Drop masked channels from the CSV. They stay in the aggregate.
         masked = set(CHANNEL_MASKS.get(house, []))
@@ -367,18 +378,18 @@ def build(raw_root: Path, out_dir: Path, zip_path: Path, force: bool = False):
         df.to_csv(path, index=False, float_format="%.3f", na_rep="",
                   date_format="%Y-%m-%d %H:%M:%S")
 
-        start_ts, end_ts = window_bounds(start)
+        start_ts, end_ts = window_bounds(start, days)
         houses[house] = {
             "file": filename,
             "split": "train" if house in TRAIN_HOUSES else "test",
             "window": {
                 "start": start_ts.strftime("%Y-%m-%d"),
                 "end": (end_ts - pd.Timedelta(days=1)).strftime("%Y-%m-%d"),
-                "days": WINDOW_DAYS,
+                "days": days,
             },
             "channels": [c for c in keep if c != "time"],
             "rows": int(len(df)),
-            "row_completeness": round(len(df) / (WINDOW_DAYS * 8640), 4),
+            "row_completeness": round(len(df) / (days * 8640), 4),
             "coverage": coverage_dict(df),
             "activity": activity_dict(df),
             "size_bytes": path.stat().st_size,
@@ -391,13 +402,13 @@ def build(raw_root: Path, out_dir: Path, zip_path: Path, force: bool = False):
         )
 
     manifest = {
-        "name": "plegma_nilm",
+        "name": out_dir.name,
         "version": "1.0.0",
         "created_utc": pd.Timestamp.now("UTC").isoformat(timespec="seconds"),
         "source": "PlegmaDataset_Clean/Clean_Dataset",
         "native_sampling_seconds": 10,
         "model_sampling_seconds": 60,
-        "window_days": WINDOW_DAYS,
+        "window_days": days,
         "channels": ["agg"] + ALL_CHANNELS,
         "channel_descriptions": CHANNEL_DESCRIPTIONS,
         "targets": {
@@ -414,13 +425,13 @@ def build(raw_root: Path, out_dir: Path, zip_path: Path, force: bool = False):
         "houses": houses,
     }
     (out_dir / "manifest.json").write_text(json.dumps(manifest, indent=2))
-    write_readme(out_dir, manifest)
+    write_readme(out_dir, manifest, days=days)
 
     zip_path.parent.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as archive:
         for path in sorted(out_dir.rglob("*")):
             if path.is_file():
-                archive.write(path, arcname=Path("plegma_nilm") / path.relative_to(out_dir))
+                archive.write(path, arcname=Path(out_dir.name) / path.relative_to(out_dir))
 
     total = sum(info["size_bytes"] for info in houses.values())
     print(f"\nWrote {out_dir}")
@@ -434,9 +445,17 @@ def main():
     parser.add_argument("--raw-root", type=Path, default=RAW_ROOT_DEFAULT)
     parser.add_argument("--out-dir", type=Path, default=OUT_DIR_DEFAULT)
     parser.add_argument("--zip", type=Path, default=ZIP_PATH_DEFAULT)
+    parser.add_argument("--days", type=int, default=WINDOW_DAYS,
+                        help=f"length of the per-house window (default {WINDOW_DAYS})")
+    parser.add_argument("--min-coverage", type=float, default=0.85,
+                        help="minimum coverage of each supervised device channel")
+    parser.add_argument("--min-agg-coverage", type=float, default=0.98,
+                        help="minimum coverage of the aggregate channel")
     parser.add_argument("--force", action="store_true", help="overwrite an existing output directory")
     args = parser.parse_args()
-    build(args.raw_root, args.out_dir, args.zip, force=args.force)
+    build(args.raw_root, args.out_dir, args.zip, force=args.force,
+          days=args.days, min_coverage=args.min_coverage,
+          min_agg_coverage=args.min_agg_coverage)
 
 
 if __name__ == "__main__":
