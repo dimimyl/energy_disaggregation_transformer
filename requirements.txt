@@ -13,3 +13,6 @@ nbclient>=0.10
 
 # TensorFlow is preinstalled in Colab. For local training, install:
 #   pip install "tensorflow>=2.16"
+# PyTorch is required by notebooks/05_nilmformer_plegma.ipynb and is also
+# preinstalled in Colab. For local CPU:
+#   pip install torch --index-url https://download.pytorch.org/whl/cpu

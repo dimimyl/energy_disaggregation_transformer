@@ -10,6 +10,7 @@ Transformer-based supervised NILM experiments on the Plegma dataset.
 | `02_build_nilm_dataset.ipynb` | Build and validate the Colab-ready `plegma_nilm` dataset. |
 | `03_supervised_nilm_transformer_clean.ipynb` | Clean 4-appliance baseline (`ac`, `wh`, `wm`, `fridge`). |
 | `04_supervised_nilm_transformer_v2.ipynb` | Cycle-aware, multi-scale, `dw`-auxiliary model. |
+| `05_nilmformer_plegma.ipynb` | Self-contained NILMFormer single-appliance baseline (`fridge`). |
 
 `wh` is the Plegma water boiler; `wm` is the washing machine. The raw dataset is
 expected under `plegma_dataset/` and is ignored by git.
@@ -57,3 +58,10 @@ uv pip install --python .venv/bin/python -r requirements.txt
 TensorFlow is preinstalled in Colab. For local training install
 `tensorflow>=2.16`; the dataset/discovery notebooks only need pandas, numpy,
 matplotlib, scipy and scikit-learn.
+
+`05_nilmformer_plegma.ipynb` needs PyTorch. Colab provides it; for a local CPU
+install:
+
+```bash
+pip install torch --index-url https://download.pytorch.org/whl/cpu
+```

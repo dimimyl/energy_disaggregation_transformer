@@ -15,6 +15,7 @@ dist/
 files/
 results/
 results_v2/
+results_nilmformer/
 
 # OS / editor files
 .DS_Store
