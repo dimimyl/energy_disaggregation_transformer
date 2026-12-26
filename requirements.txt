@@ -1,0 +1,15 @@
+# Notebook / discovery dependencies
+pandas>=2.2
+numpy>=1.26
+matplotlib>=3.8
+scipy>=1.11
+scikit-learn>=1.3
+
+# Notebook execution
+jupyterlab>=4.0
+ipykernel>=6.29
+nbformat>=5.10
+nbclient>=0.10
+
+# TensorFlow is preinstalled in Colab. For local training, install:
+#   pip install "tensorflow>=2.16"
