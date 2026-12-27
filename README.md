@@ -36,8 +36,9 @@ Build the default contiguous 28-day dataset:
 python scripts/build_plegma_nilm_dataset.py --force
 ```
 
-The builder also supports longer contiguous windows and a mixed-month
-"busiest days" build:
+The notebooks default to the **40 busiest days** build (`plegma_nilm_40d`);
+the builder keeps the contiguous 28-day build as its no-argument default.
+The builder also supports longer contiguous windows:
 
 ```bash
 # curated contiguous 60-day windows
