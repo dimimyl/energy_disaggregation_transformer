@@ -14,6 +14,7 @@ Transformer-based supervised NILM experiments on the Plegma dataset.
 | `06_device_signature_eda.ipynb` | Device presence, cycle statistics and signature plots for the curated dataset. |
 | `07_dataset_validation.ipynb` | Schema, time-base, coverage, activity and aggregate-consistency checks for `csv_files/`. |
 | `08_all_houses_timeline.ipynb` | Full-window plot of every house: aggregate background plus all available devices over all days. |
+| `09_debug_wm_fridge.ipynb` | No-training diagnosis of WM and fridge from notebook 04 outputs: gate headroom, oracle calibration, fix proposals. |
 
 `wh` is the Plegma water boiler; `wm` is the washing machine. The raw dataset is
 expected under `plegma_dataset/` and is ignored by git.
@@ -64,6 +65,24 @@ Multi-unit `ac`/`fridge` channels are the sum of independent measured units
 count a device only after at least 5 minutes above its raw metadata threshold,
 so 0.x W standby/electronics and isolated spikes are not treated as working
 cycles.
+
+## WM / fridge experiments
+
+Notebook 04 exposes the fixes identified by `09_debug_wm_fridge.ipynb`. All flags
+default to the original behaviour, so existing results stay reproducible.
+
+| Flag | Default | What it does |
+|---|---|---|
+| `WM_TARGET_MODE` | `'cycle_mean'` | `'raw'` trains WM on raw power inside detected cycles and scales WM from raw ON samples. |
+| `FRIDGE_DIFF_WEIGHT` | `0.0` | Adds a temporal-difference loss on the fridge magnitude head. |
+| `SCALE_AUG_P` | `0.0` | Whole-window scale augmentation of the input and magnitude targets. |
+| `VAL_SCORE_MAG_WEIGHT` | `0.0` | Adds `1 - MAE/MAE_const` to the checkpoint score. |
+| `GATE_MAG_WEIGHT` | `0.0` | Adds the same skill term to gate tuning. |
+
+Run each as a separate experiment with a new `RUN_TAG` and `RESUME=False`.
+The current best first experiment is `WM_TARGET_MODE='raw'`; fridge global
+calibration did not transfer across houses, so prefer `SCALE_AUG_P` or a
+per-house scale estimator over a fixed affine correction.
 
 ## Colab
 
