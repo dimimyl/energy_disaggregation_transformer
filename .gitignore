@@ -18,6 +18,9 @@ files/
 results/
 results_v2/
 results_nilmformer/
+# Exported CV bundles: both the extracted folder and its .zip
+results_v2_cv*
+checkpoints_v2_cv*
 
 # OS / editor files
 .DS_Store
