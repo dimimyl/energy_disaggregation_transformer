@@ -157,6 +157,11 @@ folds under a separate final tag, because `RESUME` only checks that
 4. Checkpoints and predictions are written under `plegma_nilm/files/` and
    `plegma_nilm/results*/` on Drive.
 
+Notebooks 01–04 mount Drive themselves. Notebook 05 also mounts it now, and
+searches `MyDrive/<dataset>`, `/content/<dataset>` and one level below each. If
+the dataset lives somewhere else, set `PLEGMA_NILM_DIR` to the folder that
+contains `manifest.json` before running the config cell.
+
 Locally, the notebooks also find `data/plegma_nilm/` automatically.
 
 ## Environment
