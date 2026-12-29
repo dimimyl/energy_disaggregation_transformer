@@ -72,11 +72,11 @@ Notebook 04 exposes the fixes identified by `09_debug_wm_fridge.ipynb`. Each
 experiment is a `RUN_TAG` plus one flag change; the flags are recorded in every
 fold's `config.json` (`experiment` block), so a checkpoint is self-describing.
 
-| Flag | Exp 2 value | What it does |
+| Flag | Current default | What it does |
 |---|---|---|
 | `WM_TARGET_MODE` | `'raw'` | Trains WM on raw power inside detected cycles and scales WM from raw ON samples. Adopted as default after the full 6-fold run. |
-| `FRIDGE_DIFF_WEIGHT` | `0.0` | Adds a temporal-difference loss on the fridge magnitude head. |
-| `SCALE_AUG_P` | `0.3` | Whole-window scale augmentation of the input and magnitude targets. |
+| `FRIDGE_DIFF_WEIGHT` | `0.15` | Current experiment: temporal-difference loss on the fridge magnitude head to recover compressor transitions. |
+| `SCALE_AUG_P` | `0.0` | Disabled; retained only to reproduce the abandoned whole-window scale-augmentation screen. |
 | `VAL_SCORE_MAG_WEIGHT` | `0.0` | Adds `1 - MAE/MAE_const` to the checkpoint score. |
 | `GATE_MAG_WEIGHT` | `0.0` | Adds the same skill term to gate tuning. |
 
@@ -88,20 +88,52 @@ Experiment 1 (`wm_raw_exp1`) is done: WM raw-power R² rose from 0.143 to 0.507
 across the 12 houses, with WM MAE 21.2 W against a 50.0 W constant. Fridge is now
 the bottleneck: its MAE is worse than the constant predictor in 9 of 11 houses,
 and the oracle slope needed per house is 0.44..2.80, i.e. the magnitude head
-predicts a pooled average level. Fridge global calibration does not transfer
-across houses (house03 −0.41 → −5.57), so experiment 2 (`fridge_scaleaug`) tests
-`SCALE_AUG_P=0.3`. The summary cell now reports the per-house fridge gain; the
-run is a success only if that gain spread compresses toward 1, not just if the
-mean R² improves. Fallback if it does not: a house-scale input feature
-(aggregate p95 of the test window) rather than another affine correction.
+predicts a pooled average level.
+
+Experiment 2 (`fridge_scaleaug`) was not adopted. The better fold-5 no-aug run
+used 15 epochs while the scale-aug screen used 7, so that comparison does **not**
+isolate the effect of augmentation; any future claim about the flag needs a
+same-budget no-aug control. The screen did not justify further whole-window
+scale-augmentation runs, so it is disabled by default.
+
+Experiment 3 (`fridge_diff15`) tests `FRIDGE_DIFF_WEIGHT=0.15` at the same
+15-epoch budget, dev folds 2/5/6 and seed as `wm_raw_exp1`. It is a direct test
+of whether a temporal-difference loss can recover the fridge waveform that the
+pointwise magnitude loss smooths away. Compare it only against that matched
+control, then use all six folds for any finalist.
+
+The next fridge experiments target per-house amplitude without scaling the
+background load:
+
+1. **Unsupervised state-and-transition calibration.** The fridge state head is
+   more informative than its smooth magnitude waveform, but sparse-only gating
+   currently bypasses the fridge. Reconstruct a two-level waveform from the
+   predicted on/off state, and estimate its levels from aggregate steps at
+   predicted transitions while other predicted appliances are stable. Tune the
+   gate, transition window and robust estimator on validation houses only; no
+   fridge ground truth is used.
+2. **Independent fridge amplitude augmentation.** Change only the fridge target
+   and the corresponding aggregate component: `agg' = agg + (s - 1) * fridge`,
+   `fridge' = s * fridge`. Unlike whole-window scaling, this preserves the
+   background load and teaches house-specific fridge levels.
+3. **A dedicated fridge model** only if oracle scaling shows that level
+   calibration is insufficient and the remaining error is temporal shape.
+
+`09_debug_wm_fridge.ipynb` now runs the no-training state-waveform diagnostic.
+It compares the current output, forced hard/soft/leaky gates, a two-level
+`state_quantized` waveform, and clearly-labelled oracle state levels. The first
+stored-baseline run showed substantial state-waveform headroom, while the
+aggregate-transition level estimator was unstable in houses with other large
+loads. Treat the transition estimator as experimental; `state_quantized` is the
+practical baseline to beat, and validation predictions are required before
+selecting any method.
 
 Screening is cheap: 7 epochs (`EPOCHS=7`) on the three dev folds (`FOLDS_TO_RUN =
-[1, 4, 5]`, i.e. folds 2/5/6) under a separate tag such as `fridge_scaleaug_q7`.
-A short schedule moves every channel, so the scale-aug screen only counts
-against a **no-aug control at the same 7 epochs and the same folds**; comparing
-it to the 15-epoch run confounds the flag with the budget. Final numbers always
-come from `EPOCHS=15` and all six folds under `fridge_scaleaug`, because
-`RESUME` only checks that `result.json` exists, not that the config matches.
+[1, 4, 5]`, i.e. folds 2/5/6) under a separate tag. A short schedule moves every
+channel, so each screen needs a control at the same epoch budget and folds.
+Final numbers always come from `EPOCHS=15` and all six folds under a separate
+final tag, because `RESUME` only checks that `result.json` exists, not that the
+config matches.
 
 ## Colab
 
