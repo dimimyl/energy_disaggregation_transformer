@@ -76,10 +76,11 @@ fold's `config.json` (`experiment` block), so a checkpoint is self-describing.
 |---|---|---|
 | `WM_TARGET_MODE` | `'raw'` | Trains WM on raw power inside detected cycles and scales WM from raw ON samples. Adopted as default after the full 6-fold run. |
 | `FRIDGE_DIFF_WEIGHT` | `0.0` | Temporal-difference loss on the fridge magnitude head. Rejected by the matched screen (fold-2/5/6 fridge R² −0.469 vs −0.358), so it stays off. |
-| `FRIDGE_HEAD` | `'bins'` | Current experiment: softmax over quantile fridge power bins, decoded to watts with the conditional median. `'regression'` restores the softplus head. |
-| `FRIDGE_DECODE` | `'median'` | `'median'` commits to the more likely compressor level; `'argmax'` uses the most probable bin. |
+| `FRIDGE_HEAD` | `'regression'` | Binned softmax head tested and rejected (fold-2 fridge R² −5.21 vs −1.14); code kept for reproducibility. |
+| `FRIDGE_DECODE` | `'median'` | Used only when `FRIDGE_HEAD='bins'`. |
 | `SCALE_AUG_P` | `0.0` | Disabled; retained only to reproduce the abandoned whole-window scale-augmentation screen. |
-| `VAL_SCORE_MAG_WEIGHT` | `0.0` | Adds `1 - MAE/MAE_const` to the checkpoint score. |
+| `VAL_SCORE_MAG_WEIGHT` | `0.5` | Current experiment: adds `1 - MAE/MAE_const` to the checkpoint score, so an F1-strong but MAE-weak epoch cannot win. |
+| `SEQUENCE_LENGTH` | `256` | Current experiment: more fridge cycles of context; `TRAIN_STRIDE=10` keeps the epoch cost near the old 128/5 setting. |
 | `GATE_MAG_WEIGHT` | `0.0` | Adds the same skill term to gate tuning. |
 
 Run each as a separate experiment with a new `RUN_TAG` and `RESUME=False`;
@@ -104,43 +105,42 @@ on the matched houses fridge R² fell from −0.358 to −0.469, MAE rose by 2.1
 and per-house fridge gains moved further from 1.0. The diff loss is therefore
 off by default.
 
-Experiment 4 (`fridge_bins_fold2`) replaces the fridge magnitude regression with
-a softmax over quantile power bins. A pointwise regression optimises the pooled
-conditional mean and smooths the two compressor levels together; cross-entropy
-does not average modes, and decoding with the conditional median is the
-MAE-optimal commit to the more likely level. It runs fold 2 only
-(`FOLDS_TO_RUN=[1]`, house02+house08) at the same 15 epochs and seed, and should
-be compared with that fold's `wm_raw_exp1` control before any multi-fold run.
-The binned head is fitted on each fold's training houses only; the bin edges are
-recorded in `config.json`. Cross-entropy is divided by `log(K)` and weighted by
-`FRIDGE_BIN_WEIGHT=0.25`, so the fridge keeps roughly one channel's share of the
-combined loss; the experiment then tests the objective, not a weight change.
+Experiment 4 (`fridge_bins_fold2`) replaced the fridge magnitude regression with
+a softmax over quantile power bins. It was **rejected**: on fold 2 fridge R² fell
+to −3.26 / −7.15 and MAE rose to 30.0 / 37.2 W, against −1.14 / −1.15 and
+23.8 / 29.7 W for `wm_raw_exp1`. Both houses landed at the same ~0.29 gain, i.e.
+the decoded median collapsed to a pooled level; the apparent gain compression
+was not calibration. The binned head is off by default.
 
-The next fridge experiments target per-house amplitude without scaling the
-background load:
+Experiment 5 (`ctx256_magscore_fold2`) combines two changes on fold 2:
 
-1. **Unsupervised state-and-transition calibration.** The fridge state head is
-   more informative than its smooth magnitude waveform, but sparse-only gating
-   currently bypasses the fridge. Reconstruct a two-level waveform from the
-   predicted on/off state, and estimate its levels from aggregate steps at
-   predicted transitions while other predicted appliances are stable. Tune the
-   gate, transition window and robust estimator on validation houses only; no
-   fridge ground truth is used.
-2. **Independent fridge amplitude augmentation.** Change only the fridge target
-   and the corresponding aggregate component: `agg' = agg + (s - 1) * fridge`,
-   `fridge' = s * fridge`. Unlike whole-window scaling, this preserves the
-   background load and teaches house-specific fridge levels.
-3. **A dedicated fridge model** only if oracle scaling shows that level
-   calibration is insufficient and the remaining error is temporal shape.
+- `SEQUENCE_LENGTH=256`, `TRAIN_STRIDE=10` — 128 minutes shows only 2–4 fridge
+  cycles, so the model has little context for either shape or level;
+- `VAL_SCORE_MAG_WEIGHT=0.5` — checkpoint selection now includes
+  `1 - MAE/MAE_const`, instead of choosing almost purely on on/off F1.
 
-`09_debug_wm_fridge.ipynb` now runs the no-training state-waveform diagnostic.
-It compares the current output, forced hard/soft/leaky gates, a two-level
-`state_quantized` waveform, and clearly-labelled oracle state levels. The first
-stored-baseline run showed substantial state-waveform headroom, while the
-aggregate-transition level estimator was unstable in houses with other large
-loads. Treat the transition estimator as experimental; `state_quantized` is the
-practical baseline to beat, and validation predictions are required before
-selecting any method.
+This is a combined screen, so if it helps, split the two flags before a
+multi-fold run. Fridge binning, whole-window scale augmentation and
+aggregate-transition calibration are explicitly not part of this experiment.
+
+The remaining options, in order:
+
+1. **Context + magnitude-aware selection** (experiment 5, running now).
+2. **Few-shot calibration** if zero-shot plateaus: use a short labelled window
+   from the target house (e.g. the first day) to fit a per-house affine map on
+   the fridge output, then evaluate on the rest. Report it as *adapted*, not
+   zero-shot.
+3. **Pretrain on a multi-house public dataset** (UKDALE/REFIT) and evaluate on
+   Plegma. Seven training houses are too few to learn a transferable fridge
+   level; this is the paper's setting.
+
+Explicitly out of scope: more power bins, whole-window scale augmentation, and
+aggregate-transition level calibration. Each was tested or diagnostic-checked
+and did not help.
+
+`09_debug_wm_fridge.ipynb` remains the no-training diagnostic. Its
+aggregate-transition estimator was unstable in houses with other large loads;
+do not treat it as a production calibration method.
 
 Screening on one fold at the full 15-epoch budget (`FOLDS_TO_RUN=[1]`) is the
 current default: a shorter 7-epoch schedule moves every channel, so it confounds
