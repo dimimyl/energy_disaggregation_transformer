@@ -10,7 +10,7 @@ Transformer-based supervised NILM experiments on the Plegma dataset.
 | `02_build_nilm_dataset.ipynb` | Build and validate the Colab-ready `plegma_nilm` dataset. |
 | `03_supervised_nilm_transformer_clean.ipynb` | Clean 4-appliance baseline (`ac`, `wh`, `wm`, `fridge`). |
 | `04_supervised_nilm_transformer_v2.ipynb` | Cycle-aware, multi-scale, `dw`-auxiliary model. |
-| `05_nilmformer_plegma.ipynb` | Self-contained NILMFormer single-appliance baseline (`fridge`). |
+| `05_nilmformer_plegma.ipynb` | Self-contained NILMFormer single-appliance baseline (`fridge`), using the fold-2 split for comparability with notebook 04. |
 | `06_device_signature_eda.ipynb` | Device presence, cycle statistics and signature plots for the curated dataset. |
 | `07_dataset_validation.ipynb` | Schema, time-base, coverage, activity and aggregate-consistency checks for `csv_files/`. |
 | `08_all_houses_timeline.ipynb` | Full-window plot of every house: aggregate background plus all available devices over all days. |
