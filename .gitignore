@@ -21,6 +21,7 @@ results_nilmformer/
 # Exported CV bundles: both the extracted folder and its .zip
 results_v2_cv*
 checkpoints_v2_cv*
+wm_raw_exp1*
 
 # OS / editor files
 .DS_Store
