@@ -68,21 +68,40 @@ cycles.
 
 ## WM / fridge experiments
 
-Notebook 04 exposes the fixes identified by `09_debug_wm_fridge.ipynb`. All flags
-default to the original behaviour, so existing results stay reproducible.
+Notebook 04 exposes the fixes identified by `09_debug_wm_fridge.ipynb`. Each
+experiment is a `RUN_TAG` plus one flag change; the flags are recorded in every
+fold's `config.json` (`experiment` block), so a checkpoint is self-describing.
 
-| Flag | Default | What it does |
+| Flag | Exp 2 value | What it does |
 |---|---|---|
-| `WM_TARGET_MODE` | `'cycle_mean'` | `'raw'` trains WM on raw power inside detected cycles and scales WM from raw ON samples. |
+| `WM_TARGET_MODE` | `'raw'` | Trains WM on raw power inside detected cycles and scales WM from raw ON samples. Adopted as default after the full 6-fold run. |
 | `FRIDGE_DIFF_WEIGHT` | `0.0` | Adds a temporal-difference loss on the fridge magnitude head. |
-| `SCALE_AUG_P` | `0.0` | Whole-window scale augmentation of the input and magnitude targets. |
+| `SCALE_AUG_P` | `0.3` | Whole-window scale augmentation of the input and magnitude targets. |
 | `VAL_SCORE_MAG_WEIGHT` | `0.0` | Adds `1 - MAE/MAE_const` to the checkpoint score. |
 | `GATE_MAG_WEIGHT` | `0.0` | Adds the same skill term to gate tuning. |
 
-Run each as a separate experiment with a new `RUN_TAG` and `RESUME=False`.
-The current best first experiment is `WM_TARGET_MODE='raw'`; fridge global
-calibration did not transfer across houses, so prefer `SCALE_AUG_P` or a
-per-house scale estimator over a fixed affine correction.
+Run each as a separate experiment with a new `RUN_TAG` and `RESUME=False`;
+`RESUME=True` only reuses folds of the same tag and does not check that the
+config matches.
+
+Experiment 1 (`wm_raw_exp1`) is done: WM raw-power R² rose from 0.143 to 0.507
+across the 12 houses, with WM MAE 21.2 W against a 50.0 W constant. Fridge is now
+the bottleneck: its MAE is worse than the constant predictor in 9 of 11 houses,
+and the oracle slope needed per house is 0.44..2.80, i.e. the magnitude head
+predicts a pooled average level. Fridge global calibration does not transfer
+across houses (house03 −0.41 → −5.57), so experiment 2 (`fridge_scaleaug`) tests
+`SCALE_AUG_P=0.3`. The summary cell now reports the per-house fridge gain; the
+run is a success only if that gain spread compresses toward 1, not just if the
+mean R² improves. Fallback if it does not: a house-scale input feature
+(aggregate p95 of the test window) rather than another affine correction.
+
+Screening is cheap: 7 epochs (`EPOCHS=7`) on the three dev folds (`FOLDS_TO_RUN =
+[1, 4, 5]`, i.e. folds 2/5/6) under a separate tag such as `fridge_scaleaug_q7`.
+A short schedule moves every channel, so the scale-aug screen only counts
+against a **no-aug control at the same 7 epochs and the same folds**; comparing
+it to the 15-epoch run confounds the flag with the budget. Final numbers always
+come from `EPOCHS=15` and all six folds under `fridge_scaleaug`, because
+`RESUME` only checks that `result.json` exists, not that the config matches.
 
 ## Colab
 
