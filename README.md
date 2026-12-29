@@ -75,7 +75,9 @@ fold's `config.json` (`experiment` block), so a checkpoint is self-describing.
 | Flag | Current default | What it does |
 |---|---|---|
 | `WM_TARGET_MODE` | `'raw'` | Trains WM on raw power inside detected cycles and scales WM from raw ON samples. Adopted as default after the full 6-fold run. |
-| `FRIDGE_DIFF_WEIGHT` | `0.15` | Current experiment: temporal-difference loss on the fridge magnitude head to recover compressor transitions. |
+| `FRIDGE_DIFF_WEIGHT` | `0.0` | Temporal-difference loss on the fridge magnitude head. Rejected by the matched screen (fold-2/5/6 fridge R² −0.469 vs −0.358), so it stays off. |
+| `FRIDGE_HEAD` | `'bins'` | Current experiment: softmax over quantile fridge power bins, decoded to watts with the conditional median. `'regression'` restores the softplus head. |
+| `FRIDGE_DECODE` | `'median'` | `'median'` commits to the more likely compressor level; `'argmax'` uses the most probable bin. |
 | `SCALE_AUG_P` | `0.0` | Disabled; retained only to reproduce the abandoned whole-window scale-augmentation screen. |
 | `VAL_SCORE_MAG_WEIGHT` | `0.0` | Adds `1 - MAE/MAE_const` to the checkpoint score. |
 | `GATE_MAG_WEIGHT` | `0.0` | Adds the same skill term to gate tuning. |
@@ -96,11 +98,23 @@ isolate the effect of augmentation; any future claim about the flag needs a
 same-budget no-aug control. The screen did not justify further whole-window
 scale-augmentation runs, so it is disabled by default.
 
-Experiment 3 (`fridge_diff15`) tests `FRIDGE_DIFF_WEIGHT=0.15` at the same
-15-epoch budget, dev folds 2/5/6 and seed as `wm_raw_exp1`. It is a direct test
-of whether a temporal-difference loss can recover the fridge waveform that the
-pointwise magnitude loss smooths away. Compare it only against that matched
-control, then use all six folds for any finalist.
+Experiment 3 (`fridge_diff15`) tested `FRIDGE_DIFF_WEIGHT=0.15` at the same
+15-epoch budget, dev folds 2/5/6 and seed as `wm_raw_exp1`. It did not help:
+on the matched houses fridge R² fell from −0.358 to −0.469, MAE rose by 2.1 W,
+and per-house fridge gains moved further from 1.0. The diff loss is therefore
+off by default.
+
+Experiment 4 (`fridge_bins_fold2`) replaces the fridge magnitude regression with
+a softmax over quantile power bins. A pointwise regression optimises the pooled
+conditional mean and smooths the two compressor levels together; cross-entropy
+does not average modes, and decoding with the conditional median is the
+MAE-optimal commit to the more likely level. It runs fold 2 only
+(`FOLDS_TO_RUN=[1]`, house02+house08) at the same 15 epochs and seed, and should
+be compared with that fold's `wm_raw_exp1` control before any multi-fold run.
+The binned head is fitted on each fold's training houses only; the bin edges are
+recorded in `config.json`. Cross-entropy is divided by `log(K)` and weighted by
+`FRIDGE_BIN_WEIGHT=0.25`, so the fridge keeps roughly one channel's share of the
+combined loss; the experiment then tests the objective, not a weight change.
 
 The next fridge experiments target per-house amplitude without scaling the
 background load:
@@ -128,12 +142,12 @@ loads. Treat the transition estimator as experimental; `state_quantized` is the
 practical baseline to beat, and validation predictions are required before
 selecting any method.
 
-Screening is cheap: 7 epochs (`EPOCHS=7`) on the three dev folds (`FOLDS_TO_RUN =
-[1, 4, 5]`, i.e. folds 2/5/6) under a separate tag. A short schedule moves every
-channel, so each screen needs a control at the same epoch budget and folds.
-Final numbers always come from `EPOCHS=15` and all six folds under a separate
-final tag, because `RESUME` only checks that `result.json` exists, not that the
-config matches.
+Screening on one fold at the full 15-epoch budget (`FOLDS_TO_RUN=[1]`) is the
+current default: a shorter 7-epoch schedule moves every channel, so it confounds
+a flag with the budget. Any screen must be compared with a control at the same
+epochs, folds and seed. Final numbers always come from `EPOCHS=15` and all six
+folds under a separate final tag, because `RESUME` only checks that
+`result.json` exists, not that the config matches.
 
 ## Colab
 
